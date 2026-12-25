@@ -86,6 +86,8 @@ impl RendererBackend for ServoBackend {
         window: &WindowHandle,
         _config: RendererConfig,
     ) -> RendererResult<Box<dyn RenderSurface>> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
         let waker = Box::new(Win32EventLoopWaker {
             hwnd: window.raw_handle,
         });
