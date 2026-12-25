@@ -1,12 +1,14 @@
+use std::num::NonZeroIsize;
 use std::rc::Rc;
 
 use dpi::PhysicalSize;
 use feather_window::{MouseButtonKind, WindowHandle};
+use raw_window_handle::{DisplayHandle, RawWindowHandle, Win32WindowHandle};
 use servo::{
-    DeviceIntRect, DeviceIntSize, DevicePoint, EventLoopWaker, InputEvent, Modifiers, MouseButton,
-    MouseButtonAction, MouseButtonEvent, MouseMoveEvent, RenderingContext, Servo, ServoBuilder,
-    SoftwareRenderingContext, WebView, WebViewBuilder, WebViewDelegate, WebViewPoint, WheelDelta,
-    WheelEvent, WheelMode,
+    DevicePoint, EventLoopWaker, InputEvent, Modifiers, MouseButton, MouseButtonAction,
+    MouseButtonEvent, MouseMoveEvent, RenderingContext, Servo, ServoBuilder, WebView,
+    WebViewBuilder, WebViewDelegate, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+    WindowRenderingContext,
 };
 
 use crate::traits::{
@@ -88,16 +90,25 @@ impl RendererBackend for ServoBackend {
     ) -> RendererResult<Box<dyn RenderSurface>> {
         let _ = rustls::crypto::ring::default_provider().install_default();
 
+        let hwnd_nz = NonZeroIsize::new(window.raw_handle).ok_or_else(|| {
+            RendererError::InitializationFailed("window handle cannot be null".to_string())
+        })?;
+
+        let display_handle = DisplayHandle::windows();
+        let win32_handle = Win32WindowHandle::new(hwnd_nz);
+        let raw_win_handle = RawWindowHandle::Win32(win32_handle);
+        let window_handle = unsafe { raw_window_handle::WindowHandle::borrow_raw(raw_win_handle) };
+
+        let size = PhysicalSize::new(960, 620);
+        let rendering_context = Rc::new(
+            WindowRenderingContext::new(display_handle, window_handle, size)
+                .map_err(|e| RendererError::InitializationFailed(format!("{e:?}")))?,
+        );
+
         let waker = Box::new(Win32EventLoopWaker {
             hwnd: window.raw_handle,
         });
         let servo = ServoBuilder::default().event_loop_waker(waker).build();
-
-        let size = PhysicalSize::new(960, 620);
-        let rendering_context = Rc::new(
-            SoftwareRenderingContext::new(size)
-                .map_err(|e| RendererError::InitializationFailed(format!("{e:?}")))?,
-        );
 
         let delegate = Rc::new(FeatherWebViewDelegate {
             hwnd: window.raw_handle,
@@ -107,27 +118,19 @@ impl RendererBackend for ServoBackend {
             .build();
 
         Ok(Box::new(ServoRenderSurface {
-            window: *window,
             servo,
             webview,
             rendering_context,
-            width: size.width,
-            height: size.height,
-            bgra_scratch: Vec::new(),
             source: None,
         }))
     }
 }
 
-/// Active Servo rendering surface bound to a Win32 [`WindowHandle`].
+/// Active Servo rendering surface bound directly to a Win32 [`WindowHandle`].
 pub struct ServoRenderSurface {
-    window: WindowHandle,
     servo: Servo,
     webview: WebView,
-    rendering_context: Rc<SoftwareRenderingContext>,
-    width: u32,
-    height: u32,
-    bgra_scratch: Vec<u8>,
+    rendering_context: Rc<WindowRenderingContext>,
     source: Option<ContentSource>,
 }
 
@@ -140,8 +143,9 @@ impl RenderSurface for ServoRenderSurface {
                 url::Url::parse(&format!("data:text/html;charset=utf-8,{encoded}"))
                     .map_err(|e| RendererError::LoadFailed(e.to_string()))?
             }
-            ContentSource::File(path) => url::Url::from_file_path(path)
-                .map_err(|_| RendererError::LoadFailed(format!("invalid path: {}", path.display())))?,
+            ContentSource::File(path) => url::Url::from_file_path(path).map_err(|_| {
+                RendererError::LoadFailed(format!("invalid path: {}", path.display()))
+            })?,
             ContentSource::Url(raw) => {
                 url::Url::parse(raw).map_err(|e| RendererError::LoadFailed(e.to_string()))?
             }
@@ -155,8 +159,6 @@ impl RenderSurface for ServoRenderSurface {
 
     fn resize(&mut self, width: u32, height: u32) -> RendererResult<()> {
         if width > 0 && height > 0 {
-            self.width = width;
-            self.height = height;
             let physical = PhysicalSize::new(width, height);
             self.rendering_context.resize(physical);
             self.webview.resize(physical);
@@ -169,25 +171,6 @@ impl RenderSurface for ServoRenderSurface {
         self.servo.spin_event_loop();
         self.webview.paint();
         self.rendering_context.present();
-
-        if self.width > 0 && self.height > 0 {
-            let rect = DeviceIntRect::from_size(DeviceIntSize::new(
-                self.width as i32,
-                self.height as i32,
-            ));
-            if let Some(rgba) = self.rendering_context.read_to_image(rect) {
-                #[cfg(target_os = "windows")]
-                blit_rgba_to_hwnd(
-                    self.window.raw_handle,
-                    rgba.width(),
-                    rgba.height(),
-                    rgba.as_raw(),
-                    &mut self.bgra_scratch,
-                );
-                #[cfg(not(target_os = "windows"))]
-                let _ = (&self.window, &rgba, &mut self.bgra_scratch);
-            }
-        }
         Ok(())
     }
 
@@ -245,64 +228,5 @@ impl RenderSurface for ServoRenderSurface {
 
     fn current_source(&self) -> Option<&ContentSource> {
         self.source.as_ref()
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn blit_rgba_to_hwnd(
-    raw_hwnd: isize,
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-    bgra_scratch: &mut Vec<u8>,
-) {
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, ReleaseDC, SRCCOPY,
-        StretchDIBits,
-    };
-
-    if raw_hwnd == 0 || width == 0 || height == 0 {
-        return;
-    }
-
-    bgra_scratch.resize(rgba.len(), 0);
-    for (dst, src) in bgra_scratch.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
-        dst[0] = src[2];
-        dst[1] = src[1];
-        dst[2] = src[0];
-        dst[3] = src[3];
-    }
-
-    let mut bmi: BITMAPINFO = unsafe { std::mem::zeroed() };
-    bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-    bmi.bmiHeader.biWidth = width as i32;
-    bmi.bmiHeader.biHeight = -(height as i32);
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-
-    let hwnd = raw_hwnd as HWND;
-    let hdc = unsafe { GetDC(hwnd) };
-    if hdc.is_null() {
-        return;
-    }
-    unsafe {
-        StretchDIBits(
-            hdc,
-            0,
-            0,
-            width as i32,
-            height as i32,
-            0,
-            0,
-            width as i32,
-            height as i32,
-            bgra_scratch.as_ptr().cast(),
-            &bmi,
-            DIB_RGB_COLORS,
-            SRCCOPY,
-        );
-        ReleaseDC(hwnd, hdc);
     }
 }

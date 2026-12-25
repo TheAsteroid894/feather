@@ -275,7 +275,7 @@ fn ensure_initialized() -> WindowResult<()> {
         let hinstance = unsafe { GetModuleHandleW(null()) };
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            style: 0,
+            style: 0x0020, // CS_OWNDC for OpenGL/GPU rendering contexts
             lpfnWndProc: Some(window_proc),
             cbClsExtra: 0,
             cbWndExtra: 0,
