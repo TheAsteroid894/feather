@@ -1,0 +1,16 @@
+[package]
+name = "hello-feather"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native Windows Hello Feather example application."
+
+[features]
+default = []
+servo = ["feather-renderer/servo"]
+
+[dependencies]
+feather-core.workspace = true
+feather-window.workspace = true
+feather-renderer.workspace = true
+log.workspace = true

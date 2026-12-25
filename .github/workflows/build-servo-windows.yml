@@ -1,0 +1,39 @@
+name: Build Servo (Windows MSVC)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/feather-renderer/**"
+      - "examples/hello-feather/**"
+      - ".github/workflows/build-servo-windows.yml"
+
+jobs:
+  build-servo:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust MSVC toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable-x86_64-pc-windows-msvc
+
+      - name: Install uv
+        run: winget install --id astral-sh.uv -e --accept-package-agreements --accept-source-agreements
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Verify Servo 0.9.0 build on Windows MSVC
+        run: cargo +stable-x86_64-pc-windows-msvc check -p feather-renderer --features servo
+
+      - name: Build hello-feather (Phase 2 Servo)
+        run: cargo +stable-x86_64-pc-windows-msvc build --release -p hello-feather --features servo
+
+      - name: Upload Windows binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hello-feather-servo-windows-x64
+          path: target/release/hello-feather.exe
+          if-no-files-found: error

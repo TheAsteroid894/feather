@@ -1,0 +1,13 @@
+[package]
+name = "feather-window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native OS window management for Feather (Win32 on Windows)."
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys.workspace = true

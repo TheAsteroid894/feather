@@ -1,0 +1,16 @@
+[package]
+name = "feather-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CLI tool for creating, running, and inspecting Feather projects."
+
+[[bin]]
+name = "feather"
+path = "src/main.rs"
+
+[dependencies]
+feather-core.workspace = true
+feather-electron.workspace = true
+serde.workspace = true
+serde_json.workspace = true

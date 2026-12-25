@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/feather-core",
+    "crates/feather-window",
+    "crates/feather-renderer",
+    "crates/feather-electron",
+    "crates/feather-node",
+    "crates/feather-cli",
+    "examples/hello-feather",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+feather-core = { path = "crates/feather-core" }
+feather-window = { path = "crates/feather-window" }
+feather-renderer = { path = "crates/feather-renderer" }
+feather-electron = { path = "crates/feather-electron" }
+
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+log = "0.4"
+
+[workspace.dependencies.windows-sys]
+version = "0.59"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+]
