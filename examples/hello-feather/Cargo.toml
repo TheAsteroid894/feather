@@ -13,4 +13,3 @@ servo = ["feather-renderer/servo"]
 feather-core.workspace = true
 feather-window.workspace = true
 feather-renderer.workspace = true
-log.workspace = true

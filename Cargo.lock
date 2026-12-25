@@ -1412,6 +1412,7 @@ dependencies = [
 name = "feather-renderer"
 version = "0.1.0"
 dependencies = [
+ "dpi",
  "feather-window",
  "serde",
  "serde_json",
@@ -1951,7 +1952,6 @@ dependencies = [
  "feather-core",
  "feather-renderer",
  "feather-window",
- "log",
 ]
 
 [[package]]

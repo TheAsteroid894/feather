@@ -2,7 +2,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use feather_core::{AppConfig, FeatherApp};
-use feather_renderer::{ContentSource, RenderSurface, RendererBackend, RendererConfig};
+use feather_renderer::{
+    ContentSource, InputCommand, RenderSurface, RendererBackend, RendererConfig,
+};
 use feather_window::{NativeWindow, WindowConfig, WindowEvent, run_event_loop};
 
 #[cfg(not(feature = "servo"))]
@@ -39,7 +41,44 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = surface.render();
                 }
             }
-            WindowEvent::Paint { .. } => {
+            WindowEvent::MouseMove { x, y, .. } => {
+                if let Some(surface) = surface_for_events.borrow_mut().as_mut() {
+                    surface.handle_input(InputCommand::MouseMove { x, y });
+                }
+            }
+            WindowEvent::MouseButton {
+                button,
+                pressed,
+                x,
+                y,
+                ..
+            } => {
+                if let Some(surface) = surface_for_events.borrow_mut().as_mut() {
+                    surface.handle_input(InputCommand::MouseButton {
+                        button,
+                        pressed,
+                        x,
+                        y,
+                    });
+                }
+            }
+            WindowEvent::MouseWheel {
+                delta_x,
+                delta_y,
+                x,
+                y,
+                ..
+            } => {
+                if let Some(surface) = surface_for_events.borrow_mut().as_mut() {
+                    surface.handle_input(InputCommand::Wheel {
+                        delta_x,
+                        delta_y,
+                        x,
+                        y,
+                    });
+                }
+            }
+            WindowEvent::UserWake { .. } | WindowEvent::Paint { .. } => {
                 if let Some(surface) = surface_for_events.borrow_mut().as_mut() {
                     let _ = surface.render();
                 }

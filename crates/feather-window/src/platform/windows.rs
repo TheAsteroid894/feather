@@ -4,8 +4,8 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Once;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow, ValidateRect};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient, UpdateWindow, ValidateRect};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -15,13 +15,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW,
     GetWindowLongPtrW, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW,
     SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_KILLFOCUS, WM_MOVE, WM_NCCREATE,
-    WM_NCDESTROY, WM_PAINT, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_MAXIMIZEBOX,
-    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME,
+    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP, WM_CHAR, WM_CLOSE,
+    WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEMOVE, WM_MOVE, WM_NCCREATE,
+    WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW,
+    WS_MAXIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME,
 };
 
-use crate::{WindowConfig, WindowError, WindowEvent, WindowHandle, WindowId, WindowResult};
+use crate::{
+    MouseButtonKind, WindowConfig, WindowError, WindowEvent, WindowHandle, WindowId, WindowResult,
+};
+
+/// Custom Win32 message posted by background threads (e.g. Servo `EventLoopWaker`).
+pub const WM_FEATHER_WAKE: u32 = WM_APP + 1;
 
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 static INIT_DPI_AND_CLASS: Once = Once::new();
@@ -360,6 +366,59 @@ unsafe extern "system" fn window_proc(
                     (*info).ptMinTrackSize.y = min_h as i32;
                 }
             }
+            0
+        }
+        WM_MOUSEMOVE => {
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            (state.on_event)(WindowEvent::MouseMove { id, x, y });
+            0
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
+        | WM_MBUTTONUP => {
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let (button, pressed) = match msg {
+                WM_LBUTTONDOWN => (MouseButtonKind::Left, true),
+                WM_LBUTTONUP => (MouseButtonKind::Left, false),
+                WM_RBUTTONDOWN => (MouseButtonKind::Right, true),
+                WM_RBUTTONUP => (MouseButtonKind::Right, false),
+                WM_MBUTTONDOWN => (MouseButtonKind::Middle, true),
+                _ => (MouseButtonKind::Middle, false),
+            };
+            (state.on_event)(WindowEvent::MouseButton {
+                id,
+                button,
+                pressed,
+                x,
+                y,
+            });
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let mut pt = POINT {
+                x: (lparam & 0xFFFF) as i16 as i32,
+                y: ((lparam >> 16) & 0xFFFF) as i16 as i32,
+            };
+            ScreenToClient(hwnd, &mut pt);
+            let wheel_delta = ((wparam >> 16) & 0xFFFF) as i16 as f32 / 120.0;
+            (state.on_event)(WindowEvent::MouseWheel {
+                id,
+                delta_x: 0.0,
+                delta_y: wheel_delta * 40.0,
+                x: pt.x,
+                y: pt.y,
+            });
+            0
+        }
+        WM_CHAR => {
+            if let Some(ch) = char::from_u32(wparam as u32) {
+                (state.on_event)(WindowEvent::CharInput { id, ch });
+            }
+            0
+        }
+        WM_FEATHER_WAKE => {
+            (state.on_event)(WindowEvent::UserWake { id });
             0
         }
         WM_PAINT => {

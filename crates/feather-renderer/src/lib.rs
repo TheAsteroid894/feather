@@ -14,6 +14,6 @@ pub use native_surface::{NativeRenderSurface, NativeSurfaceBackend};
 #[cfg(feature = "servo")]
 pub use servo_backend::{ServoBackend, ServoRenderSurface};
 pub use traits::{
-    ContentSource, EvalResult, RenderSurface, RendererBackend, RendererConfig, RendererError,
-    RendererResult,
+    ContentSource, EvalResult, InputCommand, RenderSurface, RendererBackend, RendererConfig,
+    RendererError, RendererResult,
 };

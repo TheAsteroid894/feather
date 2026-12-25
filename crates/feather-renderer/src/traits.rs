@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use feather_window::WindowHandle;
+use feather_window::{MouseButtonKind, WindowHandle};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -81,6 +81,25 @@ pub trait RendererBackend: Send {
     ) -> RendererResult<Box<dyn RenderSurface>>;
 }
 
+/// Input events forwarded from the native window to a [`RenderSurface`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum InputCommand {
+    MouseMove { x: i32, y: i32 },
+    MouseButton {
+        button: MouseButtonKind,
+        pressed: bool,
+        x: i32,
+        y: i32,
+    },
+    Wheel {
+        delta_x: f32,
+        delta_y: f32,
+        x: i32,
+        y: i32,
+    },
+    Char(char),
+}
+
 /// Active rendering surface bound to a single Feather window.
 pub trait RenderSurface {
     /// Loads HTML, a local file, or a URL into the surface.
@@ -91,6 +110,9 @@ pub trait RenderSurface {
 
     /// Renders the current frame to the host window.
     fn render(&mut self) -> RendererResult<()>;
+
+    /// Forwards a pointer, scroll, or character input event to the surface.
+    fn handle_input(&mut self, _input: InputCommand) {}
 
     /// Evaluates a JavaScript snippet inside the surface context.
     fn eval_js(&mut self, script: &str) -> RendererResult<EvalResult>;

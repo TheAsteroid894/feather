@@ -9,7 +9,7 @@ pub mod platform;
 
 pub use config::WindowConfig;
 pub use error::{WindowError, WindowResult};
-pub use event::{WindowEvent, WindowId};
+pub use event::{MouseButtonKind, WindowEvent, WindowId};
 pub use platform::{NativeWindow, run_event_loop};
 
 /// Lightweight, copyable reference to a native window handle.
