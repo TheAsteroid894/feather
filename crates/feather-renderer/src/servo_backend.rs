@@ -88,6 +88,7 @@ impl RendererBackend for ServoBackend {
         window: &WindowHandle,
         _config: RendererConfig,
     ) -> RendererResult<Box<dyn RenderSurface>> {
+        eprintln!("[feather-servo] 1/5 initializing rustls + Win32WindowHandle");
         let _ = rustls::crypto::ring::default_provider().install_default();
 
         let hwnd_nz = NonZeroIsize::new(window.raw_handle).ok_or_else(|| {
@@ -95,27 +96,38 @@ impl RendererBackend for ServoBackend {
         })?;
 
         let display_handle = DisplayHandle::windows();
-        let win32_handle = Win32WindowHandle::new(hwnd_nz);
+        let mut win32_handle = Win32WindowHandle::new(hwnd_nz);
+        #[cfg(target_os = "windows")]
+        {
+            use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+            let hinst = unsafe { GetModuleHandleW(std::ptr::null()) } as isize;
+            win32_handle.hinstance = NonZeroIsize::new(hinst);
+        }
         let raw_win_handle = RawWindowHandle::Win32(win32_handle);
         let window_handle = unsafe { raw_window_handle::WindowHandle::borrow_raw(raw_win_handle) };
 
+        eprintln!("[feather-servo] 2/5 creating WindowRenderingContext");
         let size = PhysicalSize::new(960, 620);
         let rendering_context = Rc::new(
             WindowRenderingContext::new(display_handle, window_handle, size)
                 .map_err(|e| RendererError::InitializationFailed(format!("{e:?}")))?,
         );
 
+        eprintln!("[feather-servo] 3/5 building Servo");
         let waker = Box::new(Win32EventLoopWaker {
             hwnd: window.raw_handle,
         });
         let servo = ServoBuilder::default().event_loop_waker(waker).build();
 
+        eprintln!("[feather-servo] 4/5 building WebView");
         let delegate = Rc::new(FeatherWebViewDelegate {
             hwnd: window.raw_handle,
         });
         let webview = WebViewBuilder::new(&servo, rendering_context.clone())
             .delegate(delegate)
             .build();
+
+        eprintln!("[feather-servo] 5/5 surface ready");
 
         Ok(Box::new(ServoRenderSurface {
             servo,
@@ -151,9 +163,11 @@ impl RenderSurface for ServoRenderSurface {
             }
         };
 
+        eprintln!("[feather-servo] loading URL");
         self.webview.load(parsed);
         self.source = Some(source);
         self.servo.spin_event_loop();
+        eprintln!("[feather-servo] URL loaded + spun");
         Ok(())
     }
 
